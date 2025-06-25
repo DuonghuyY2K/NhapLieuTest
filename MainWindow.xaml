@@ -1,0 +1,306 @@
+﻿<Window
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:av="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="av" x:Class="NhapLieuTest.MainWindow"
+        Title="Quản lý QC v4" Height="600" Width="900"
+         Icon="pack://application:,,,/Assets/Logo.ico"
+        WindowState="Maximized"
+        ResizeMode="CanResize">
+    <Border Background="#f8f8f8" Padding="18" Margin="0">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="2*"/>
+                <!-- Nhập liệu + Yield thực tế -->
+                <RowDefinition Height="5"/>
+                <RowDefinition Height="Auto"/>
+                <!-- Hàng lọc -->
+                <RowDefinition Height="3*"/>
+                <!-- DataGrid -->
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="43*"/>
+                <ColumnDefinition Width="458*"/>
+                <ColumnDefinition Width="30"/>
+                <ColumnDefinition Width="334*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ===== Cột 1: Nhập liệu ===== -->
+            <Border Grid.Row="0" Grid.Column="0" Background="White" Padding="5" CornerRadius="8" BorderBrush="#e0e0e0" BorderThickness="1" Grid.ColumnSpan="2">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- ====== Cột 1: Nhập liệu ====== -->
+                    <StackPanel Grid.Column="0">
+                        <!-- Hàng 1 -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                            <StackPanel Margin="2" Width="150">
+                                <TextBlock Text="Mã hàng" FontWeight="Bold" FontSize="18"/>
+                                <!--<TextBox x:Name="txtMaHang"  Height="30" FontSize="18" TextChanged="txtMaHang_TextChanged"/>-->
+                                <ComboBox x:Name="cbMaHang" Height="30" Width="150" IsEditable="True" FontSize="18" LostFocus="cbMaHang_LostFocus" />
+                            </StackPanel>
+                            <StackPanel Margin="2" Width="80" >
+                                <TextBlock Text="PO" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtPO" Height="30" FontSize="18"/>
+                            </StackPanel>
+                            <StackPanel Margin="2" Width="200">
+                                <TextBlock Text="Lot" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtLot" Height="30" TextChanged="txtLot_TextChanged" FontSize="18"/>
+                            </StackPanel>
+                            <StackPanel Margin="2" Width="250">
+                                <TextBlock Text="Tên máy test" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtTenMayTest" FontSize="18" Height="30" IsReadOnly="True" 
+                                Background="#FFEFEFEF"
+                                Foreground="Gray"
+                                BorderBrush="LightGray"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <!-- Hàng 2 -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Margin="2" Width="140">
+                                <TextBlock Text="Người test" FontWeight="Bold" FontSize="18" />
+                                <TextBox x:Name="txtNguoiTest" Height="30" FontSize="18" TextChanged="txtNguoiTest_TextChanged" />
+                            </StackPanel>
+
+                            <StackPanel Margin="2" Width="140">
+                                <TextBlock Text="Tray" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtTray" Height="30" FontSize="18" GotKeyboardFocus="TextBox_GotKeyboardFocus" />
+                            </StackPanel>
+                        </StackPanel>
+                        <!-- Hàng 3: Test Pass, Test Fail, SL QC kiểm, Chênh lệch -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Margin="2" Width="110">
+                                <TextBlock Text="Test Pass" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtTestPass"  Text="100" Height="30" FontSize="18" GotKeyboardFocus="TextBox_GotKeyboardFocus"/>
+                            </StackPanel>
+                            <StackPanel Margin="2" Width="110">
+                                <TextBlock Text="Test Fail" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtTestFail"  Text="0" Height="30" FontSize="18" GotKeyboardFocus="TextBox_GotKeyboardFocus"/>
+                            </StackPanel>
+                            <StackPanel Margin="2" Width="120">
+                                <TextBlock Text="SL QC kiểm" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtSLQcKiem" Text="0" Height="30" FontSize="18" GotKeyboardFocus="TextBox_GotKeyboardFocus"/>
+                            </StackPanel>
+                            <StackPanel Margin="2" Width="110">
+                                <TextBlock Text="Chênh lệch" FontWeight="Bold" FontSize="18"/>
+                                <TextBox x:Name="txtChenhLech"   IsReadOnly="True" Height="30" Background="#FFEFEFEF"
+                        Foreground="Gray"
+                        BorderBrush="LightGray"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <!-- Hàng 4: Ghi chú -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Margin="2" Width="450">
+                                <TextBlock Text="Ghi chú" FontWeight="Bold" />
+                                <TextBox x:Name="txtGhiChu" Height="24" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    <!-- ====== Cột 2: Nút xác nhận ====== -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="20,0,0,0">
+                        <Button Content="Xác nhận" Width="80" Height="50" FontWeight="Bold" FontSize="18" Background="#2196F3" Foreground="White"
+                    Click="BtnXacNhan_Click" Margin="8,0,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <!-- ===== Cột 2: Yield thực tế ===== -->
+            <Border x:Name="bdYieldThucTe" Grid.Row="0" Grid.Column="2" Background="White" Padding="14" CornerRadius="8" BorderBrush="#e0e0e0" BorderThickness="1" Grid.ColumnSpan="2" Margin="30,0,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <!-- Yield thực tế (ngày/Lot) -->
+                    <StackPanel Margin="0,0,10,0" VerticalAlignment="Top">
+                        <TextBlock x:Name="LabelYield" Text="Yield thực tế &#x0a;(Lot/Ngày)" FontWeight="Bold" FontSize="18" Margin="0,0,0,10"/>
+                        <Border Background="#e3f2fd" Padding="14" CornerRadius="8">
+                            <TextBlock x:Name="txtYieldThucTe" FontSize="32" FontWeight="Bold" Foreground="#1976D2" Text="0.00 %" />
+                        </Border>
+                        <!-- Trigger Yield -->
+                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                            <TextBlock Text="Trigger Yield" FontWeight="Bold" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox x:Name="txtTriggerYield" FontWeight="Bold" FontSize="18" Width="60" Height="30"
+                     PreviewTextInput="txtTriggerYield_PreviewTextInput"
+                     TextChanged="txtTriggerYield_TextChanged"/>
+                            <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0" FontWeight="Bold" FontSize="18"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <!-- Sản lượng test theo ngày (bên phải) -->
+                    <StackPanel x:Name="spSanLuongTheoNgay" MouseEnter="spSanLuongTheoNgay_MouseEnter" MouseLeave="spSanLuongTheoNgay_MouseLeave" VerticalAlignment="Top">
+                        <TextBlock x:Name="LabelSanLuong" Text="Sản lượng test &#x0a;(Ngày)" FontWeight="Bold" FontSize="18" Margin="0,0,0,10" Width="215"/>
+                        <Border Background="#ffe0f7fa" Padding="14" CornerRadius="8">
+                            <StackPanel>
+                                <TextBlock Text="PASS" HorizontalAlignment="Center" Foreground="#00796B" FontWeight="Bold"/>
+                                <TextBlock x:Name="txtSanLuongTheoNgay" FontSize="32" FontWeight="Bold" Foreground="#00796B" Text="0"/>
+                            </StackPanel>
+                        </Border>
+                        <!-- Số lượng Fail -->
+                        <Border Background="#FFEBEB" Padding="14" CornerRadius="8">
+                            <StackPanel>
+                                <TextBlock Text="FAIL" HorizontalAlignment="Center" Foreground="Red" FontWeight="Bold"/>
+                                <TextBlock x:Name="txtSanLuongFailTheoNgay" FontSize="32" FontWeight="Bold" Foreground="Red" Text="0"/>
+                            </StackPanel>
+                        </Border>
+                        <Popup x:Name="popupSanLuong" IsOpen="True" Placement="Mouse" PlacementTarget="{Binding ElementName=spSanLuongTheoNgay}">
+                            <Border Background="White" BorderBrush="Gray" BorderThickness="1" Padding="8">
+                                <ItemsControl x:Name="icSanLuongDetail">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="200"/>
+                                                        <ColumnDefinition Width="10"/>
+                                                        <!-- Cột trống -->
+                                                        <ColumnDefinition Width="200"/>
+                                                        <ColumnDefinition Width="10"/>
+                                                        <!-- Cột trống -->
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="10"/>
+                                                        <!-- Cột trống -->
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="10"/>
+                                                        <!-- Cột trống -->
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="10"/>
+                                                        <!-- Cột trống -->
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <TextBlock Grid.Column="0" Text="{Binding MaHang}" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding Lot}" />
+                                                    <TextBlock Grid.Column="4" Text="Pass:"/>
+                                                    <TextBlock Grid.Column="6" Text="{Binding TongPass}" />
+                                                    <TextBlock Grid.Column="8" Text="Fail:"/>
+                                                    <TextBlock Grid.Column="10" Text="{Binding TongFail}" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== Hàng lọc: phía trên DataGrid, trải ngang 3 cột ===== -->
+            <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4"
+                    Background="White" CornerRadius="5" BorderBrush="#e0e0e0" BorderThickness="1" Padding="10" Margin="0,5,0,8" Grid.RowSpan="2">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <!-- Tick bật filter -->
+                    <CheckBox x:Name="chkEnableFilter"
+                              Grid.Column="0"
+                              VerticalAlignment="Center"
+                              Margin="0,0,12,0"
+                              Content="Bật lọc"
+                              Checked="chkEnableFilter_Checked"
+                              Unchecked="chkEnableFilter_Unchecked"/>
+                    <!-- Lọc theo Người test -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="Người test:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <ComboBox x:Name="cbNguoiTestFilter" Width="120" IsEditable="True" IsReadOnly="False" />
+                    </StackPanel>
+                    <!-- Lọc theo Lot -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="Lot:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <ComboBox x:Name="cbLotFilter" Width="120" IsEditable="True" IsReadOnly="False" />
+                    </StackPanel>
+                    <!-- Lọc theo thời gian -->
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="Từ:" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <DatePicker x:Name="dpFromDate" Width="110" Margin="0,0,5,0"/>
+                        <TextBlock Text="Đến:" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <DatePicker x:Name="dpToDate" Width="110"/>
+                    </StackPanel>
+                    <!-- Nút xác nhận lọc -->
+                    <Button x:Name="btnFilter"
+                            Grid.Column="4"
+                            Content="Xác nhận lọc"
+                            Height="28" Width="120"
+                            HorizontalAlignment="Left"
+                            Click="btnFilter_Click"
+                            Background="#2196F3" Foreground="White" FontWeight="Bold" />
+                    <!-- Auto roll -->
+                    <CheckBox x:Name="chkAutoRoll"
+                              Grid.Column="4"
+                              Content="Tự động cuộn"
+                              VerticalAlignment="Center"
+                              HorizontalAlignment="Right"
+                              IsChecked="True" Margin="0,0,0,0" 
+                              />
+                </Grid>
+            </Border>
+
+            <!-- ===== Datagrid (dưới cùng, gộp cột) ===== -->
+            <!-- ===== Datagrid (dưới cùng, gộp cột) ===== -->
+            <DataGrid x:Name="dataGrid" Grid.Row="2" Grid.ColumnSpan="4" Margin="0,5,0,0"
+                      
+                      ContextMenuClosing="DataGrid_ContextMenuClosing"
+                      MouseRightButtonDown="DataGrid_MouseRightButtonDown"
+                      AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="False"
+                      BeginningEdit="dataGrid_BeginningEdit"
+                      RowEditEnding="dataGrid_RowEditEnding"
+                      CellEditEnding="dataGrid_CellEditEnding"
+                      IsSynchronizedWithCurrentItem="False"
+                      RowHeight="34" FontSize="15" HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal" Grid.RowSpan="2">
+                <DataGrid.RowStyle>
+                    <Style TargetType="{x:Type DataGridRow}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding RowAlert}" Value="True">
+                                <Setter Property="Background" Value="Salmon"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Xóa hàng" Click="MenuItem_XoaHang_Click"/>
+                    </ContextMenu>
+                </DataGrid.ContextMenu>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="ID" Binding="{Binding STT}" Width="40" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Mã hàng" Binding="{Binding MaHang}" Width="90"/>
+                    <DataGridTextColumn Header="PO" Binding="{Binding PO}" Width="70"/>
+                    <DataGridTextColumn Header="Lot" Binding="{Binding Lot}" Width="70"/>
+                    <DataGridTextColumn Header="Tray" Binding="{Binding Tray}" Width="70"/>
+                    <DataGridTextColumn Header="Người test" Binding="{Binding NguoiTest}" Width="120"/>
+                    <DataGridTextColumn Header="Tên máy test" Binding="{Binding TenMayTest}" Width="120" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Trigger Yield" Binding="{Binding TriggerYield}" Width="90"/>
+                    <DataGridTextColumn Header="Test Pass" Binding="{Binding TestPass}" Width="80"/>
+                    <DataGridTextColumn Header="Test Fail" Binding="{Binding TestFail}" Width="80"/>
+                    <DataGridTextColumn Header="SL QC kiểm" Binding="{Binding SLQcKiem}" Width="90"/>
+                    <DataGridTextColumn Header="Chênh lệch" Binding="{Binding ChenhLech}" Width="90" IsReadOnly="True">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <!-- Mặc định (<>0) sẽ là nền đỏ, chữ trắng -->
+                                <Setter Property="Background" Value="Red"/>
+                                <Setter Property="Foreground" Value="White"/>
+                                <Style.Triggers>
+                                    <!-- Nếu Chênh lệch = 0 thì nền trắng, chữ đen -->
+                                    <DataTrigger Binding="{Binding ChenhLech}" Value="0" >
+                                        <Setter Property="Background" Value="White"/>
+                                        <Setter Property="Foreground" Value="Black"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Yield (%)" Binding="{Binding Yield, StringFormat=F2}" Width="90" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Ngày nhập" Binding="{Binding NgayNhap, StringFormat=dd-MM-yyyy}" Width="100"/>
+                    <DataGridTextColumn Header="Ghi chú" Binding="{Binding Comment, StringFormat=d}" Width="500"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+    </Border>
+</Window>
