@@ -31,23 +31,53 @@ namespace NhapLieuTest
         private bool isContextMenuActive = false;
         private string folderPath = ConfigurationManager.AppSettings["DataFolderPath"] ?? "Data"; // Đường dẫn thư mục lưu dữ liệu
         private string FolderPathMaHangYield = ConfigurationManager.AppSettings["MaHangYieldFile"] ?? "MaHangYield.csv"; // Đường dẫn file MaHangYield
-        private string FileListMahang = ConfigurationManager.AppSettings["MahangListFile"] ?? "MaHangYield.csv"; // Đường dẫn file MaHangYield
         private string logFilePath = ConfigurationManager.AppSettings["LogFile"] ?? "Logfile.log";
         
         Dictionary<string, double> MaHangYieldDict = new Dictionary<string, double>();
 
         private bool FlagYield = false;
+        private string _lastYieldAlertKey = string.Empty;
+        private YieldAlertLevel _lastYieldAlertLevel = YieldAlertLevel.None;
+        private string _yieldAlertSessionKey = string.Empty;
+        private YieldAlertLevel _suppressedYieldAlertLevelForCurrentLot = YieldAlertLevel.None;
+        private YieldAlertLevel _currentDisplayedYieldAlertLevel = YieldAlertLevel.None;
+        private bool _isUpdatingYieldAlertSuppress = false;
+        private readonly HashSet<string> _stopLineLogKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private string _lastInvalidMaHangAlert = string.Empty;
+        private DateTime _lastInvalidMaHangAlertTime = DateTime.MinValue;
+
+        private enum YieldAlertLevel
+        {
+            None = 0,
+            Monitor = 1,
+            Internal = 2,
+            StopLine = 3
+        }
+
         public MainWindow()
         {
             try
             {
+                StartupLogger.Write("MainWindow constructor started.");
+                StartupLogger.Write(
+                    $"MainWindow config: DataFolderPath='{folderPath}' (exists={Directory.Exists(folderPath)}), MaHangYieldFile='{FolderPathMaHangYield}' (exists={File.Exists(FolderPathMaHangYield)}), LogFile='{logFilePath}'.");
+
+                StartupLogger.Write("InitializeComponent begin.");
                 InitializeComponent();
+                StartupLogger.Write("InitializeComponent done.");
+
                 txtTenMayTest.Text = Environment.UserName;
                 dpFromDate.SelectedDate = DateTime.Today;
                 dpToDate.SelectedDate = DateTime.Today;
 
+                StartupLogger.Write("LoadAllFiles begin.");
                 LoadAllFiles();// load Record
+                StartupLogger.Write($"LoadAllFiles done. Records={_records.Count}.");
+
+                StartupLogger.Write("InitWatcher begin.");
                 InitWatcher();
+                StartupLogger.Write("InitWatcher done.");
+
                 dataGrid.ItemsSource = _records;
                 var itemsSource = icSanLuongDetail.ItemsSource as IEnumerable;
                 bool hasItems = false;
@@ -60,18 +90,41 @@ namespace NhapLieuTest
 
                 popupSanLuong.IsOpen = hasItems;
 
+                StartupLogger.Write("UpdateSanLuong begin.");
                 UpdateSanLuong();
+                StartupLogger.Write("UpdateSanLuong done.");
+
+                StartupLogger.Write("LoadMaHangYield begin.");
                 LoadMaHangYield();
+                StartupLogger.Write($"LoadMaHangYield done. MaHangYieldCount={MaHangYieldDict.Count}.");
+
+                StartupLogger.Write("LoadLotsFromFile begin.");
                 LoadLotsFromFile(); // Tải danh sách Lot từ file
-                LoadMaHangfromFile(); // Tải danh sách Mã hàng từ file
+                StartupLogger.Write("LoadLotsFromFile done.");
+
+                StartupLogger.Write("LoadMaHangfromFile begin.");
+                LoadMaHangfromFile(); // Tải danh sách Mã hàng từ MaHangYield.csv
+                StartupLogger.Write($"LoadMaHangfromFile done. ComboMaHangCount={cbMaHang.Items.Count}.");
+
+                StartupLogger.Write("IniSortSTT begin.");
                 IniSortSTT();
+                StartupLogger.Write("IniSortSTT done.");
+
+                StartupLogger.Write("IniListUser begin.");
                 IniListUser();
+                StartupLogger.Write("IniListUser done.");
+                StartupLogger.Write("MainWindow constructor completed successfully.");
+                
             }
             catch (Exception ex)
             {
-                
+                StartupLogger.Write("MainWindow constructor failed.", ex);
                 File.AppendAllText(logFilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - {ex}\n");
-                MessageBox.Show($"Lỗi khởi tạo ứng dụng:\n{ex.Message}\n\nStackTrace:\n{ex.StackTrace}", "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(
+                    $"Lỗi khởi tạo ứng dụng:\n{ex.Message}\n\nLog startup:\n{StartupLogger.LogPath}\n\nStackTrace:\n{ex.StackTrace}",
+                    "Lỗi",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
         private void InitWatcher()
@@ -301,39 +354,63 @@ namespace NhapLieuTest
         }
         private void LoadMaHangfromFile()
         {
-            // using System.IO;
-            try
-            {
-                if (File.Exists(FileListMahang))
-                {
-                    var maHangList = File.ReadAllLines(FileListMahang)
-                        .Select(line => line.Trim())
-                        .Where(line => !string.IsNullOrEmpty(line))
-                        .Distinct()
-                        .ToList();
-
-
-                    cbMaHang.ItemsSource = maHangList;
-                }
-            }
-            finally
-            {
-                // Nếu không có file hoặc lỗi, để trống ComboBox
-                //cbMaHang.ItemsSource = null;
-            }
-
+            cbMaHang.ItemsSource = MaHangYieldDict.Keys
+                .Where(maHang => !string.IsNullOrWhiteSpace(maHang))
+                .OrderBy(maHang => maHang)
+                .ToList();
         }
 
         private void LoadMaHangYield()
         {
-            MaHangYieldDict.Clear();
-            var lines = File.ReadAllLines(FolderPathMaHangYield);
-            foreach (var line in lines.Skip(1)) // skip header
+            try
             {
-                var parts = line.Split(',');
-                if (parts.Length == 2 && double.TryParse(parts[1], out double yield))
-                    MaHangYieldDict[parts[0].Trim().ToUpper()] = yield;
+                if (!File.Exists(FolderPathMaHangYield))
+                {
+                    return;
+                }
+
+                var tempDict = new Dictionary<string, double>();
+                var lines = ReadAllLinesWithSharedAccess(FolderPathMaHangYield);
+                foreach (var line in lines.Skip(1)) // skip header
+                {
+                    var parts = line.Split(',');
+                    if (parts.Length == 2 && double.TryParse(parts[1], out double yield))
+                    {
+                        tempDict[parts[0].Trim().ToUpper()] = yield;
+                    }
+                }
+
+                MaHangYieldDict = tempDict;
             }
+            catch (IOException ex)
+            {
+                File.AppendAllText(logFilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Không thể đọc MaHangYield file do đang được sử dụng: {FolderPathMaHangYield}\n{ex.Message}\n\n");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                File.AppendAllText(logFilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Không có quyền truy cập MaHangYield file: {FolderPathMaHangYield}\n{ex.Message}\n\n");
+            }
+            catch (Exception ex)
+            {
+                File.AppendAllText(logFilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Lỗi đọc MaHangYield file: {FolderPathMaHangYield}\n{ex}\n\n");
+            }
+        }
+
+        private static List<string> ReadAllLinesWithSharedAccess(string filePath)
+        {
+            var lines = new List<string>();
+
+            using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var sr = new StreamReader(fs))
+            {
+                string line;
+                while ((line = sr.ReadLine()) != null)
+                {
+                    lines.Add(line);
+                }
+            }
+
+            return lines;
         }
         private void LoadAllFiles()
         {
@@ -386,7 +463,8 @@ namespace NhapLieuTest
         private void SaveNewRecordtoFile(TestRecord record)
         {
 
-            record.SourceFile = Path.Combine(folderPath, $"{record.Lot}.txt");
+            //record.SourceFile = Path.Combine(folderPath, $"{record.Lot}.txt");
+            record.SourceFile = GetRecordFilePath(record.MaHang, record.Lot);
             DataFileHelper.SafeAppendRecordToFile(record);
 
         }
@@ -401,6 +479,10 @@ namespace NhapLieuTest
                 {
                     MessageBox.Show("Vui lòng nhập Mã hàng.");
                     cbMaHang.Focus();
+                    return;
+                }
+                if (!ValidateMaHangInput())
+                {
                     return;
                 }
                 if (string.IsNullOrWhiteSpace(txtPO.Text))
@@ -440,9 +522,7 @@ namespace NhapLieuTest
                     return;
                 }
                 float triggerYield = 0;
-                string input = txtTriggerYield.Text.Replace(",", "."); // hỗ trợ cả dấu phẩy và dấu chấm
-
-                if (!float.TryParse(input, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out triggerYield))
+                if (!TryParsePercentage(txtTriggerYield.Text, out triggerYield))
                 {
                     MessageBox.Show("Giá trị Trigger Yield không hợp lệ! Vui lòng nhập số thực.");
                     txtTriggerYield.Focus();
@@ -476,7 +556,8 @@ namespace NhapLieuTest
                     ChenhLech = chenhLech,
                     NgayNhap = DateTime.Now,
                     Yield = 0,  // Sẽ cập nhật đúng sau!,
-                    SourceFile = Path.Combine(folderPath, $"{txtLot.Text.Trim()}.txt"),// Lưu đường dẫn file nguồn
+                    //SourceFile = Path.Combine(folderPath, $"{txtLot.Text.Trim()}.txt"),// Lưu đường dẫn file nguồn
+                    SourceFile = GetRecordFilePath(cbMaHang.Text.Trim().ToUpper(), txtLot.Text.Trim()),
                     Comment = txtGhiChu.Text.Trim()
                     
                 };
@@ -516,6 +597,10 @@ namespace NhapLieuTest
                 {
                     MessageBox.Show("Vui lòng nhập Mã hàng.");
                     cbMaHang.Focus();
+                    return;
+                }
+                if (!ValidateMaHangInput())
+                {
                     return;
                 }
                 if (string.IsNullOrWhiteSpace(txtPO.Text))
@@ -583,8 +668,7 @@ namespace NhapLieuTest
 
                 // Kiểm tra TriggerYield hợp lệ
                 float triggerYield = 0;
-                string input = txtTriggerYield.Text.Replace(",", ".");
-                if (!float.TryParse(input, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out triggerYield))
+                if (!TryParsePercentage(txtTriggerYield.Text, out triggerYield))
                 {
                     MessageBox.Show("Giá trị Trigger Yield không hợp lệ! Vui lòng nhập số thực.");
                     txtTriggerYield.Focus();
@@ -807,30 +891,39 @@ namespace NhapLieuTest
                         //case "Yield": oldValue = row.Yield.ToString(); break;
                         case "TriggerYield": oldValue = row.TriggerYield.ToString(); break;
                         case "PO": oldValue = row.PO; break;
-                        case "Tray": oldValue = row.PO; break;
+                        case "Tray": oldValue = row.Tray; break;
+                        case "Mahang": oldValue = row.MaHang; break;
+
 
 
                         // Thêm các trường khác nếu cần
                         default: break;
                     }
 
+                    bool fileKeyChanged = false;
+                    string oldMaHang = row.MaHang;
+                    
+
                     if (bindingPath == "Lot" && oldLot != newValue)
                     {
-                        
+                        fileKeyChanged = true;
+                    }
+                    else if (bindingPath == "MaHang" && !string.Equals(oldMaHang, newValue, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fileKeyChanged = true;
+                    }
 
-                        // 1. Xóa record khỏi file Lot cũ bằng hàm DeleteRecordBySTT
-                        
-                        DataFileHelper.DeleteRecordBySTT(row); // STT là duy nhất
+                    if (fileKeyChanged)
+                    {
+                        DataFileHelper.DeleteRecordBySTT(row); // xóa ở file cũ
 
-                        // 2. Thêm record vào file Lot mới bằng hàm SafeAppendRecordToFile
-                        row.Lot = newValue; // cập nhật lại Lot
+                        if (bindingPath == "Lot")
+                            row.Lot = newValue.Trim();
+                        else if (bindingPath == "MaHang")
+                            row.MaHang = newValue.Trim().ToUpper();
 
-                        SaveNewRecordtoFile(row);
-
-
-                        // 3. Cập nhật lại _records nếu cần
-                        // Optionally: LoadAllFiles();
-                        // hoặc chỉ cập nhật lại record trong _records nếu bạn chắc chắn không bị lệch
+                        row.SourceFile = GetRecordFilePath(row.MaHang, row.Lot);
+                        DataFileHelper.SafeAppendRecordToFile(row);
                     }
                     else
                     {
@@ -987,6 +1080,19 @@ namespace NhapLieuTest
  
         }
 
+        private bool HasYieldDataForLotByDate(string lot, DateTime ngay)
+        {
+            if (string.IsNullOrWhiteSpace(lot))
+            {
+                return false;
+            }
+
+            return _records.Any(r =>
+                r.NgayNhap.Date == ngay.Date &&
+                string.Equals(r.Lot, lot, StringComparison.OrdinalIgnoreCase) &&
+                (r.TestPass + r.TestFail) > 0);
+        }
+
         private void UpdateSanLuong()
         {
             // Cập nhật số lượng sản lượng cho người test hiện tại
@@ -1011,30 +1117,321 @@ namespace NhapLieuTest
             var today = DateTime.Today;
             string todayString = DateTime.Today.ToString("yyyy-MM-dd"); // "2025-05-26"
             var lot = txtLot.Text.Trim();
-            float yield =UpdateYieldForLotByDate(lot, today);
+            SyncYieldAlertLotSession(lot, today);
+            float yield = UpdateYieldForLotByDate(lot, today);
+            bool hasYieldData = HasYieldDataForLotByDate(lot, today);
             txtYieldThucTe.Text = yield.ToString("F2") + " %";
             LabelYield.Text = $"Yield thực tế \nLot {lot} - {todayString}";
+
+            if (!hasYieldData)
+            {
+                bdYieldThucTe.Background = new SolidColorBrush(Colors.LightGray);
+                ResetDisplayedYieldAlert();
+                HideYieldAlertPanel();
+                return;
+            }
+
             // Lấy giá trị trigger yield (nên kiểm tra hợp lệ trước khi parse)
             float triggerYield = 0f;
-            float.TryParse(txtTriggerYield.Text, out triggerYield);
+            TryParsePercentage(txtTriggerYield.Text, out triggerYield);
+            var alertLevel = GetYieldAlertLevel(yield, triggerYield);
 
-            if ((yield < triggerYield)||(triggerYield==0))
+            if (triggerYield <= 0f)
             {
-                bdYieldThucTe.Background = new SolidColorBrush(Colors.IndianRed); // Nền đỏ
+                bdYieldThucTe.Background = new SolidColorBrush(Colors.LightGray);
             }
-            else if (yield == 0)
+            else if (alertLevel == YieldAlertLevel.StopLine)
             {
-                bdYieldThucTe.Background = new SolidColorBrush(Colors.LightGray); // Nền xám nếu yield = 0
+                bdYieldThucTe.Background = new SolidColorBrush(Colors.IndianRed);
             }
-            else if (yield < triggerYield) // Nếu yield thực tế thấp hơn 90% trigger yield
+            else if (alertLevel == YieldAlertLevel.Internal)
             {
-                bdYieldThucTe.Background = new SolidColorBrush(Colors.IndianRed); // Nền đỏ
+                bdYieldThucTe.Background = new SolidColorBrush(Color.FromRgb(255, 248, 225));
             }
             else
             {
-                bdYieldThucTe.Background = new SolidColorBrush(Color.FromRgb(67, 160, 71)); // Nền xanh lá đậm (#43A047)
+                bdYieldThucTe.Background = new SolidColorBrush(Color.FromRgb(67, 160, 71));
             }
 
+            ShowYieldAlertIfNeeded(lot, today, yield, triggerYield, alertLevel);
+
+        }
+
+        private bool TryParsePercentage(string text, out float value)
+        {
+            string normalizedText = (text ?? string.Empty).Trim();
+            normalizedText = normalizedText.Replace("%", string.Empty);
+            normalizedText = normalizedText.Replace(" ", string.Empty);
+            normalizedText = normalizedText.Replace(",", ".");
+
+            if (string.IsNullOrWhiteSpace(normalizedText))
+            {
+                value = 0;
+                return false;
+            }
+
+            return float.TryParse(normalizedText, NumberStyles.Any, CultureInfo.InvariantCulture, out value);
+        }
+
+        private YieldAlertLevel GetYieldAlertLevel(float yield, float triggerYield)
+        {
+            if (triggerYield <= 0)
+            {
+                return YieldAlertLevel.None;
+            }
+
+            float gap = triggerYield - yield;
+            if (gap > 0f && gap < 5f)
+            {
+                return YieldAlertLevel.Monitor;
+            }
+
+            if (gap > 7f)
+            {
+                return YieldAlertLevel.StopLine;
+            }
+
+            if (gap >= 5f)
+            {
+                return YieldAlertLevel.Internal;
+            }
+
+            return YieldAlertLevel.None;
+        }
+
+        private void ShowYieldAlertIfNeeded(string lot, DateTime ngay, float yield, float triggerYield, YieldAlertLevel alertLevel)
+        {
+            string normalizedLot = (lot ?? string.Empty).Trim().ToUpperInvariant();
+            if (string.IsNullOrWhiteSpace(normalizedLot))
+            {
+                ResetDisplayedYieldAlert();
+                HideYieldAlertPanel();
+                return;
+            }
+
+            if (alertLevel == YieldAlertLevel.None)
+            {
+                ResetDisplayedYieldAlert();
+                HideYieldAlertPanel();
+                return;
+            }
+
+            string alertKey = $"{ngay:yyyyMMdd}|{normalizedLot}";
+            string maHang = ResolveAlertMaHang(normalizedLot, ngay);
+            if (alertLevel == YieldAlertLevel.StopLine)
+            {
+                WriteStopLineLogOnce(maHang, normalizedLot, ngay, yield, triggerYield);
+            }
+
+            if (alertLevel <= _suppressedYieldAlertLevelForCurrentLot)
+            {
+                HideYieldAlertPanel();
+                _lastYieldAlertKey = alertKey;
+                _lastYieldAlertLevel = alertLevel;
+                return;
+            }
+
+            string lotLabel = $"Lot {normalizedLot}";
+            string title;
+            string message;
+
+            if (alertLevel == YieldAlertLevel.StopLine)
+            {
+                title = "Báo ngừng line";
+                message = $"{lotLabel} có Yield thấp hơn Trigger Yield trên 7%. Yield hiện tại: {yield:F2}% | Trigger Yield: {triggerYield:F2}%.";
+            }
+            else if (alertLevel == YieldAlertLevel.Internal)
+            {
+                title = "Báo nội bộ";
+                message = $"{lotLabel} có Yield thấp hơn Trigger Yield từ 5% đến 7%. Yield hiện tại: {yield:F2}% | Trigger Yield: {triggerYield:F2}%.";
+            }
+            else
+            {
+                title = "Tiếp tục theo dõi";
+                message = $"{lotLabel}: Vượt Trigger Yield dưới 5%. SX/QC tự kiểm tra vấn đề để kiểm soát. Yield hiện tại: {yield:F2}% | Trigger Yield: {triggerYield:F2}%.";
+            }
+
+            ShowYieldAlertPanel(title, message, alertLevel);
+            _lastYieldAlertKey = alertKey;
+            _lastYieldAlertLevel = alertLevel;
+        }
+
+        private string ResolveAlertMaHang(string lot, DateTime ngay)
+        {
+            string currentMaHang = (cbMaHang.Text ?? string.Empty).Trim().ToUpperInvariant();
+            if (!string.IsNullOrWhiteSpace(currentMaHang))
+            {
+                return currentMaHang;
+            }
+
+            return _records
+                .Where(r => r.NgayNhap.Date == ngay.Date && string.Equals(r.Lot, lot, StringComparison.OrdinalIgnoreCase))
+                .Select(r => (r.MaHang ?? string.Empty).Trim().ToUpperInvariant())
+                .FirstOrDefault(maHang => !string.IsNullOrWhiteSpace(maHang))
+                ?? "UNKNOWN";
+        }
+
+        private void WriteStopLineLogOnce(string maHang, string lot, DateTime ngay, float yield, float triggerYield)
+        {
+            string safeMaHang = SanitizeFilePart((maHang ?? string.Empty).Trim().ToUpperInvariant());
+            if (string.IsNullOrWhiteSpace(safeMaHang))
+            {
+                safeMaHang = "UNKNOWN";
+            }
+
+            string logKey = $"{safeMaHang}|{ngay:yyyyMMdd}|{lot}";
+            if (_stopLineLogKeys.Contains(logKey))
+            {
+                return;
+            }
+
+            try
+            {
+                string logDirectory = Path.GetDirectoryName(logFilePath);
+                if (string.IsNullOrWhiteSpace(logDirectory))
+                {
+                    logDirectory = AppDomain.CurrentDomain.BaseDirectory;
+                }
+
+                Directory.CreateDirectory(logDirectory);
+
+                string stopLineLogPath = Path.Combine(logDirectory, $"{safeMaHang}_{ngay:yyyy-MM-dd}.log");
+                float gap = triggerYield - yield;
+                string logLine = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | MaHang: {safeMaHang} | Lot: {lot} | Yield: {yield:F2}% | Trigger Yield: {triggerYield:F2}% | Chenh lech: {gap:F2}% | Trang thai: Bao ngung line";
+
+                File.AppendAllText(stopLineLogPath, logLine + Environment.NewLine);
+                _stopLineLogKeys.Add(logKey);
+            }
+            catch (Exception ex)
+            {
+                File.AppendAllText(logFilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Loi ghi stop line log: {ex.Message}\n{ex.StackTrace}\n\n");
+            }
+        }
+
+        private void SyncYieldAlertLotSession(string lot, DateTime ngay)
+        {
+            string normalizedLot = (lot ?? string.Empty).Trim().ToUpperInvariant();
+            string sessionKey = $"{ngay:yyyyMMdd}|{normalizedLot}";
+            if (sessionKey == _yieldAlertSessionKey)
+            {
+                return;
+            }
+
+            _yieldAlertSessionKey = sessionKey;
+            _suppressedYieldAlertLevelForCurrentLot = YieldAlertLevel.None;
+            _currentDisplayedYieldAlertLevel = YieldAlertLevel.None;
+            ResetDisplayedYieldAlert();
+            SetYieldAlertSuppressCheckbox(false);
+            HideYieldAlertPanel();
+        }
+
+        private void ResetDisplayedYieldAlert()
+        {
+            _lastYieldAlertKey = string.Empty;
+            _lastYieldAlertLevel = YieldAlertLevel.None;
+        }
+
+        private void ShowYieldAlertPanel(string title, string message, YieldAlertLevel alertLevel)
+        {
+            if (bdYieldAlertPanel == null || txtYieldAlertTitle == null || txtYieldAlertMessage == null)
+            {
+                return;
+            }
+
+            _currentDisplayedYieldAlertLevel = alertLevel;
+            txtYieldAlertTitle.Text = title;
+            txtYieldAlertMessage.Text = message;
+            SetYieldAlertSuppressCheckbox(false);
+            UpdateYieldAlertSuppressCheckboxContent(alertLevel);
+
+            if (alertLevel == YieldAlertLevel.StopLine)
+            {
+                bdYieldAlertPanel.Background = new SolidColorBrush(Color.FromRgb(255, 235, 238));
+                bdYieldAlertPanel.BorderBrush = new SolidColorBrush(Color.FromRgb(229, 57, 53));
+                txtYieldAlertTitle.Foreground = new SolidColorBrush(Color.FromRgb(183, 28, 28));
+                txtYieldAlertMessage.Foreground = new SolidColorBrush(Color.FromRgb(95, 15, 15));
+            }
+            else if (alertLevel == YieldAlertLevel.Internal)
+            {
+                bdYieldAlertPanel.Background = new SolidColorBrush(Color.FromRgb(255, 248, 225));
+                bdYieldAlertPanel.BorderBrush = new SolidColorBrush(Color.FromRgb(255, 179, 0));
+                txtYieldAlertTitle.Foreground = new SolidColorBrush(Color.FromRgb(143, 110, 0));
+                txtYieldAlertMessage.Foreground = new SolidColorBrush(Color.FromRgb(94, 67, 0));
+            }
+            else
+            {
+                bdYieldAlertPanel.Background = new SolidColorBrush(Color.FromRgb(232, 245, 233));
+                bdYieldAlertPanel.BorderBrush = new SolidColorBrush(Color.FromRgb(76, 175, 80));
+                txtYieldAlertTitle.Foreground = new SolidColorBrush(Color.FromRgb(27, 94, 32));
+                txtYieldAlertMessage.Foreground = new SolidColorBrush(Color.FromRgb(46, 125, 50));
+            }
+
+            bdYieldAlertPanel.Visibility = Visibility.Visible;
+        }
+
+        private void HideYieldAlertPanel()
+        {
+            if (bdYieldAlertPanel != null)
+            {
+                bdYieldAlertPanel.Visibility = Visibility.Collapsed;
+            }
+
+            _currentDisplayedYieldAlertLevel = YieldAlertLevel.None;
+        }
+
+        private void SetYieldAlertSuppressCheckbox(bool isChecked)
+        {
+            if (chkYieldAlertSuppress == null)
+            {
+                return;
+            }
+
+            _isUpdatingYieldAlertSuppress = true;
+            chkYieldAlertSuppress.IsChecked = isChecked;
+            _isUpdatingYieldAlertSuppress = false;
+        }
+
+        private void chkYieldAlertSuppress_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_isUpdatingYieldAlertSuppress)
+            {
+                return;
+            }
+
+            _suppressedYieldAlertLevelForCurrentLot = _currentDisplayedYieldAlertLevel;
+            HideYieldAlertPanel();
+        }
+
+        private void chkYieldAlertSuppress_Unchecked(object sender, RoutedEventArgs e)
+        {
+            if (_isUpdatingYieldAlertSuppress)
+            {
+                return;
+            }
+
+            _suppressedYieldAlertLevelForCurrentLot = YieldAlertLevel.None;
+            UpdateYieldAll();
+        }
+
+        private void UpdateYieldAlertSuppressCheckboxContent(YieldAlertLevel alertLevel)
+        {
+            if (chkYieldAlertSuppress == null)
+            {
+                return;
+            }
+
+            if (alertLevel == YieldAlertLevel.StopLine)
+            {
+                chkYieldAlertSuppress.Content = "Tắt báo ngừng line cho lot này";
+            }
+            else if (alertLevel == YieldAlertLevel.Internal)
+            {
+                chkYieldAlertSuppress.Content = "Tắt báo nội bộ cho lot này";
+            }
+            else
+            {
+                chkYieldAlertSuppress.Content = "Tắt báo tiếp tục theo dõi cho lot này";
+            }
         }
 
 
@@ -1088,7 +1485,8 @@ namespace NhapLieuTest
                     // Xóa từng dòng khỏi file lot tương ứng
                     foreach (var item in selectedItems)
                     {
-                        string lotFile = Path.Combine(folderPath, $"{item.Lot}.txt");
+                        //string lotFile = Path.Combine(folderPath, $"{item.Lot}.txt");
+                        string lotFile = GetRecordFilePath(item.MaHang, item.Lot);
                         DataFileHelper.DeleteRecordBySTT(item);
                     }
 
@@ -1125,7 +1523,8 @@ namespace NhapLieuTest
                     {
                         try
                         {
-                            string lotFile = Path.Combine(folderPath, $"{item.Lot}.txt");
+                            //string lotFile = Path.Combine(folderPath, $"{item.Lot}.txt");
+                            string lotFile = GetRecordFilePath(item.MaHang, item.Lot);
                             DataFileHelper.DeleteRecordBySTT(item); // Thử xóa trong file
                                                                     // Lưu lại thông tin để update yield sau khi xóa khỏi _records
                             yieldUpdateRequests.Add((item.Lot, item.NgayNhap, item.STT));
@@ -1281,22 +1680,95 @@ namespace NhapLieuTest
         private void cbMaHang_LostFocus(object sender, RoutedEventArgs e)
         {
             var comboBox = sender as ComboBox;
-            if (comboBox == null || string.IsNullOrEmpty(comboBox.Text))
+            if (comboBox == null || string.IsNullOrWhiteSpace(comboBox.Text))
             {
-               
                 return;
             }
 
-            string text = comboBox.Text;
-            // Xử lý logic với text này, ví dụ:
-           
+            ValidateMaHangInput(showMessage: false);
+        }
+        private bool ValidateMaHangInput(bool showMessage = true)
+        {
+            if (cbMaHang == null)
+            {
+                return true;
+            }
 
-            // Hoặc tra cứu yield:
-            string maHang = text.ToUpper();
-            if (MaHangYieldDict.TryGetValue(maHang, out double yield))
-                txtTriggerYield.Text = yield.ToString("F2");
-            else
+            string maHang = (cbMaHang.Text ?? string.Empty).Trim().ToUpperInvariant();
+            cbMaHang.Text = maHang;
+
+            if (string.IsNullOrWhiteSpace(maHang))
+            {
                 txtTriggerYield.Text = "";
+                return false;
+            }
+
+            var maHangList = ((cbMaHang.ItemsSource as IEnumerable<string>) ?? cbMaHang.Items.Cast<object>().Select(item => item?.ToString() ?? string.Empty))
+                .Select(item => (item ?? string.Empty).Trim().ToUpperInvariant())
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .ToList();
+
+            if (maHangList.Count == 0)
+            {
+                UpdateTriggerYieldByMaHang(maHang, clearWhenMissing: false);
+                return true;
+            }
+
+            bool isValid = maHangList.Any(item => string.Equals(item, maHang, StringComparison.OrdinalIgnoreCase));
+            if (isValid)
+            {
+                _lastInvalidMaHangAlert = string.Empty;
+                _lastInvalidMaHangAlertTime = DateTime.MinValue;
+                UpdateTriggerYieldByMaHang(maHang, clearWhenMissing: false);
+                return true;
+            }
+
+            txtTriggerYield.Text = "";
+
+            if (showMessage)
+            {
+                ShowInvalidMaHangMessage(maHang);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    cbMaHang.Focus();
+                    if (cbMaHang.Template.FindName("PART_EditableTextBox", cbMaHang) is TextBox editableTextBox)
+                    {
+                        editableTextBox.SelectAll();
+                    }
+                }), DispatcherPriority.Input);
+            }
+
+            return false;
+        }
+
+        private void UpdateTriggerYieldByMaHang(string maHang, bool clearWhenMissing = true)
+        {
+            string normalizedMaHang = (maHang ?? string.Empty).Trim().ToUpperInvariant();
+            if (MaHangYieldDict.TryGetValue(normalizedMaHang, out double yield))
+            {
+                txtTriggerYield.Text = yield.ToString("F2");
+            }
+            else if (clearWhenMissing)
+            {
+                txtTriggerYield.Text = "";
+            }
+        }
+
+        private void ShowInvalidMaHangMessage(string maHang)
+        {
+            string normalizedMaHang = (maHang ?? string.Empty).Trim().ToUpperInvariant();
+            var now = DateTime.Now;
+
+            if (normalizedMaHang == _lastInvalidMaHangAlert &&
+                (now - _lastInvalidMaHangAlertTime).TotalSeconds < 2)
+            {
+                return;
+            }
+
+            _lastInvalidMaHangAlert = normalizedMaHang;
+            _lastInvalidMaHangAlertTime = now;
+
+            MessageBox.Show($"Mã hàng '{normalizedMaHang}' không có trong danh sách cbMaHang. Vui lòng kiểm tra lại.", "Sai mã hàng", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         private void txtNguoiTest_TextChanged(object sender, TextChangedEventArgs e)
         {
@@ -1421,6 +1893,36 @@ namespace NhapLieuTest
             ((TextBox)sender).SelectAll();
         }
 
-       
+        private string GetRecordFilePath(string maHang, string lot)
+        {
+            string safeMaHang = SanitizeFilePart((maHang ?? "").Trim().ToUpper());
+            string safeLot = SanitizeFilePart((lot ?? "").Trim());
+            return Path.Combine(folderPath, $"{safeMaHang}_{safeLot}.txt");
+        }
+
+        private string SanitizeFilePart(string value)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars())
+            {
+                value = value.Replace(c, '_');
+            }
+            return value;
+        }
+
+        private bool _syncingQc = false;
+
+        private void txtTestPass_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingQc) return;
+            if (txtSLQcKiem == null) return;
+
+            // Chỉ sync khi nhập được số nguyên
+            if (int.TryParse(txtTestPass.Text.Trim(), out int pass))
+            {
+                _syncingQc = true;
+                txtSLQcKiem.Text = pass.ToString();
+                _syncingQc = false;
+            }
+        }
     }
 }

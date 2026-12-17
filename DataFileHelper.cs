@@ -12,8 +12,12 @@ public static class DataFileHelper
         if (!File.Exists(filePath)) return result;
         foreach (var line in File.ReadLines(filePath))
         {
-            if (!string.IsNullOrWhiteSpace(line))
-                result.Add(TestRecord.Parse(line));
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            var rec = TestRecord.Parse(line);
+            rec.SourceFile = filePath;        // ✅ thêm dòng này
+            result.Add(rec);
+
         }
         return result;
     }
@@ -33,6 +37,8 @@ public static class DataFileHelper
 
     public static void DeleteRecordBySTT(TestRecord testRecord)
     {
+        if (!File.Exists(testRecord.SourceFile))
+            throw new FileNotFoundException("File không tồn tại", testRecord.SourceFile);
         // Đọc toàn bộ các dòng trong file
         var lines = File.ReadAllLines(testRecord.SourceFile).ToList();
         bool found = false;
